@@ -1,0 +1,104 @@
+text
+I want to build a Flutter desktop app (Windows/macOS/Linux) called "File Organizer". 
+The app monitors a user-selected folder and automatically organizes files based on custom rules (extension, file size). 
+It uses a Python backend with `watchdog` to monitor file system events, and Flutter communicates with it via `Process.start`.
+
+Please generate the complete code for the following file structure. 
+Use proper Flutter architecture (MVC/service pattern), error handling, and cross-platform compatibility.
+
+## Project Structure
+file_organizer/
+├── lib/
+│ ├── main.dart
+│ ├── screens/
+│ │ ├── home_screen.dart
+│ │ └── rules_editor_screen.dart
+│ ├── widgets/
+│ │ ├── log_viewer.dart
+│ │ └── rule_card.dart
+│ ├── services/
+│ │ ├── python_service.dart
+│ │ └── rule_service.dart
+│ ├── models/
+│ │ └── rule.dart
+│ └── utils/
+│ └── constants.dart
+├── python/
+│ ├── file_watcher.py
+│ └── requirements.txt
+├── assets/
+│ └── (no assets needed for now)
+├── pubspec.yaml
+└── README.md
+
+text
+
+## Requirements
+
+### 1. Flutter Dependencies (pubspec.yaml)
+Add these packages:
+- `file_selector: ^1.0.0` (for folder picker)
+- `path_provider: ^2.1.0` (for app data directory)
+- `shared_preferences: ^2.2.0` (to store last used folder)
+- `provider: ^6.1.0` (state management, optional but recommended)
+
+### 2. Core Functionality
+- User can **pick a folder** to watch.
+- User can **add/edit/delete rules**.
+  - Each rule has: name, extension (e.g., .jpg, .png, .pdf), max size (MB), destination folder name, and a checkbox for "large files" (if size exceeds, move to large destination).
+- **Start/Stop** button to run or kill the Python watchdog script.
+- **Live log viewer** that shows real-time output from Python script (e.g., "Moved image.jpg to Large Images").
+
+### 3. Python Script (`file_watcher.py`)
+- Accept command-line arguments: `<watch_folder_path>` `<rules_json_path>`
+- Use `watchdog` to monitor `on_created` and `on_modified` events.
+- Read `rules.json` (same format as Flutter saves).
+- When a file appears, check all rules in order (first match wins).
+- Check file extension (case-insensitive) and file size (bytes vs MB).
+- Move file to `watch_folder/destination_folder/` (create if not exists).
+- If file is still being written (e.g., large download), retry up to 3 times with 1 second delay.
+- Print log messages to stdout: `[INFO] Moved file.ext -> folder/`
+- Handle errors gracefully (permission issues, missing destination, etc.)
+
+### 4. Flutter Screens
+- **HomeScreen**: 
+  - Shows currently watched folder path (selectable via button).
+  - Start/Stop button (disabled if no folder selected).
+  - List of existing rules (using RuleCard widget).
+  - Button to navigate to RulesEditorScreen.
+  - LogViewer widget at bottom.
+- **RulesEditorScreen**:
+  - Form to add/edit rule: name, extension (comma-separated, e.g., .jpg,.png), max size (number, MB), destination folder name, large destination (optional).
+  - Save button writes to `rules.json` in app's local data directory.
+  - Back button returns to home.
+
+### 5. Services
+- **PythonService**: 
+  - `startWatching(folderPath)` – launches Python script via `Process.start`, stores the process instance.
+  - `stopWatching()` – kills the process (use `process.kill()` on Windows/macOS/Linux).
+  - Stream logs using `stdout.transform(utf8.decoder)` and expose a Stream for UI.
+- **RuleService**:
+  - Load/save rules from `rules.json` (stored in `getApplicationDocumentsDirectory()`).
+  - Provide methods: `getRules()`, `addRule(Rule)`, `updateRule(index)`, `deleteRule(index)`.
+  - Rules are stored as JSON array.
+
+### 6. Models
+- `Rule` class with fields: `id`, `name`, `extensions` (List<String>), `maxSizeMB` (double), `destination`, `largeDestination` (String?).
+- `toJson()` and `fromJson()` methods.
+
+### 7. Utils
+- `constants.dart`: define `appName`, `pythonScriptName`, `rulesFileName`, etc.
+
+### 8. Packaging
+- The Python script should be bundled using `PyInstaller` later, but for development, assume Python 3 is installed. Provide instructions to install `watchdog` via pip.
+
+### 9. Error Handling & Edge Cases
+- If Python is not found, show error: "Python 3 not installed or not in PATH".
+- If rules.json is corrupted, reset to empty list.
+- When starting, check if watch folder is accessible.
+- Disable Start button if already running, Stop button if not running.
+
+## Output Format
+For each file in the structure above, provide the complete code inside a single code block with the file path as a comment at the top. Also provide the commands to run the app (flutter pub get, etc.) and to set up Python environment.
+
+Generate the entire project now.
