@@ -121,6 +121,11 @@ Then update `_scriptPath()` in `PythonService` to look for the binary instead of
 
 ---
 
+
+https://github.com/user-attachments/assets/1ac41660-d210-41a2-a4c5-c6327edfab20
+
+
+
 ## How Rules Work
 
 Each rule contains:
