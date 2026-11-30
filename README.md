@@ -25,7 +25,10 @@ file_organizer/
 │       └── constants.dart
 ├── python/
 │   ├── file_watcher.py            # Watchdog backend
-│   └── requirements.txt
+│   ├── scheduler.py               # Optional timed runs (daily / hourly / once)
+│   ├── requirements.txt           # watchdog + schedule
+│   └── tests/
+│       └── test_file_watcher.py   # 24 stdlib unit tests, no watchdog needed
 └── pubspec.yaml
 ```
 
@@ -139,6 +142,70 @@ Each rule contains:
 | `largeDestination` | Optional subfolder for files exceeding `maxSizeMB` |
 
 Rules are evaluated **in order** – first match wins.
+
+A bad rule never stops the watcher: each rule is validated before it
+runs, so a rule with a non-numeric `maxSizeMB`, a wrong `extensions`
+type, or an unknown `action` is logged as a warning and skipped while
+the other rules keep working. A file that is still being written (or
+has disappeared) is skipped instead of being moved half-finished.
+
+---
+
+## Scheduler (optional)
+
+`python/scheduler.py` runs the watcher on a timetable instead of
+continuously — daily at a set time, every N hours, or once at a
+specific date/time. It needs the `schedule` package, which is listed
+in `python/requirements.txt`.
+
+```bash
+cd python
+pip install -r requirements.txt
+python scheduler.py <watch_folder> <rules_json>
+```
+
+Settings live in `python/schedule_config.json` (created on first run):
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `enabled` | `false` | Scheduler does nothing until this is `true` |
+| `type` | `daily` | `daily`, `hourly`, or `once` |
+| `daily_time` | `02:00` | Time for the daily run (`HH:MM`) |
+| `hourly_interval` | `6` | Hours between runs for `hourly` |
+| `once_datetime` | `2025-01-01 00:00` | Date/time for the one-off run |
+
+While it runs, type `run` (start watcher now), `stop`, `reload`, or
+`quit` and press Enter.
+
+---
+
+## Tests
+
+Python backend tests (stdlib `unittest`, no watchdog install needed):
+
+```bash
+python3 -m unittest discover -s python/tests -v
+```
+
+24 checks: rule validation (bad size, wrong types, unknown action),
+move / copy / delete, large-file destination, first-match-wins,
+disabled rules, name collisions, subfolder files ignored, files that
+vanish mid-write, and the scheduler wiring (compiles, `schedule` is
+in `requirements.txt`).
+
+---
+
+## Changelog
+
+- **2026-11-30** — Watcher hardened + scheduler fixed: bad rules in
+  `rules.json` are now validated and skipped with a warning instead of
+  crashing the watcher thread (`maxSizeMB: "abc"` used to kill it);
+  unknown actions no longer silently fall through to move; files
+  still being written or already removed are skipped instead of moved
+  half-finished; `scheduler.py` fixed (it did not compile — misplaced
+  `global` — and its `schedule` dependency was missing from
+  `requirements.txt`); new `python/tests/test_file_watcher.py`
+  (24 tests). See also the Scheduler section above.
 
 Rules are stored as JSON in your OS application documents directory:
 - **Windows**: `%USERPROFILE%\Documents\rules.json`
