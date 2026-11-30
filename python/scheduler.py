@@ -176,6 +176,7 @@ def run_scheduler(watch_folder: str, rules_path: str) -> None:
     
     # Start input thread for commands
     def command_listener():
+        global _running
         while _running:
             try:
                 cmd = input().strip().lower()
@@ -184,7 +185,6 @@ def run_scheduler(watch_folder: str, rules_path: str) -> None:
                 elif cmd == "stop":
                     stop_current_watcher()
                 elif cmd == "quit":
-                    global _running
                     _running = False
                     break
                 elif cmd == "reload":

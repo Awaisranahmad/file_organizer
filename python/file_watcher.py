@@ -15,14 +15,83 @@ def log_info(msg): print(f"[INFO] {msg}", flush=True)
 def log_warning(msg): print(f"[WARNING] {msg}", flush=True)
 def log_error(msg): print(f"[ERROR] {msg}", flush=True)
 
+# Actions a rule may request. Anything else used to fall through to a
+# move, which could move files the user never asked to move.
+VALID_ACTIONS = ("move", "copy", "delete")
+
 # ----------------------------------------------------------------------
 def load_rules(rules_path):
     try:
         with open(rules_path, "r", encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
     except Exception as e:
         log_warning(f"Rules load error: {e}")
         return []
+    if not isinstance(data, list):
+        log_warning("Rules load error: expected a JSON list of rules")
+        return []
+    return data
+
+def normalize_rule(rule):
+    """Validate one raw rule dict from rules.json.
+
+    Returns a cleaned rule dict, or None when the rule is unusable
+    (with a warning logged). One bad rule must never break the watcher
+    for all the other rules.
+    """
+    if not isinstance(rule, dict):
+        log_warning(
+            f"Skipping rule: expected an object, got {type(rule).__name__}"
+        )
+        return None
+
+    name = rule.get("name") or "Unnamed Rule"
+
+    extensions = rule.get("extensions", [])
+    if isinstance(extensions, str):
+        # Be lenient: a single ".jpg" string means one extension.
+        extensions = [extensions]
+    if not isinstance(extensions, list) or not all(
+        isinstance(e, str) for e in extensions
+    ):
+        log_warning(
+            f"Skipping rule '{name}': 'extensions' must be a list of strings"
+        )
+        return None
+    extensions = [e.strip().lower() for e in extensions if e.strip()]
+
+    try:
+        max_mb = float(rule.get("maxSizeMB", 0))
+    except (TypeError, ValueError):
+        log_warning(
+            f"Skipping rule '{name}': 'maxSizeMB' is not a number: "
+            f"{rule.get('maxSizeMB')!r}"
+        )
+        return None
+    if max_mb < 0:
+        max_mb = 0.0
+
+    action = str(rule.get("action", "move")).lower()
+    if action not in VALID_ACTIONS:
+        log_warning(f"Skipping rule '{name}': unknown action '{action}'")
+        return None
+
+    enabled = rule.get("enabled", True)
+    if not isinstance(enabled, bool):
+        log_warning(
+            f"Rule '{name}': 'enabled' must be true/false, assuming enabled"
+        )
+        enabled = True
+
+    return {
+        "name": name,
+        "extensions": extensions,
+        "maxSizeMB": max_mb,
+        "destinationPath": rule.get("destinationPath") or "",
+        "largeDestinationPath": rule.get("largeDestinationPath") or None,
+        "action": action,
+        "enabled": enabled,
+    }
 
 def match_extension(file_path, extensions):
     _, ext = os.path.splitext(file_path)
@@ -36,18 +105,24 @@ def get_file_size_mb(file_path):
         return 0.0
 
 def wait_for_file_ready(file_path, retries=2, delay=0.2):
-    """Much faster: wait 0.2 sec, retry twice"""
-    prev = -1
+    """Wait until the file size stops changing (still being written).
+
+    Returns False when the file disappears or its size never settles
+    within `retries` checks, so the caller can skip it instead of
+    moving a half-written download. Previously this always returned
+    True, even for a file that had vanished.
+    """
+    prev = None
     for _ in range(retries):
         try:
             cur = os.path.getsize(file_path)
-            if cur == prev:
-                return True
-            prev = cur
-        except:
-            pass
+        except OSError:
+            return False
+        if cur == prev:
+            return True
+        prev = cur
         time.sleep(delay)
-    return True
+    return False
 
 def get_unique_path(dest_dir, filename):
     dest_path = os.path.join(dest_dir, filename)
@@ -118,42 +193,55 @@ class OrganizerHandler(FileSystemEventHandler):
         try:
             if not os.path.isfile(src_path):
                 return
-            wait_for_file_ready(src_path)
+            if not wait_for_file_ready(src_path):
+                log_warning(
+                    f"Skipping {os.path.basename(src_path)}: "
+                    "still changing or removed"
+                )
+                return
 
             rules = load_rules(self.rules_path)
-            for rule in rules:
-                # ONLY PROCESS IF ENABLED (default True if missing)
-                if not rule.get("enabled", True):
-                    continue   # skip disabled rule
+            for raw_rule in rules:
+                try:
+                    rule = normalize_rule(raw_rule)
+                    if rule is None:
+                        continue
+                    # ONLY PROCESS IF ENABLED (default True if missing)
+                    if not rule["enabled"]:
+                        continue
 
-                extensions = [e.lower() for e in rule.get("extensions", [])]
-                if not match_extension(src_path, extensions):
+                    if not match_extension(src_path, rule["extensions"]):
+                        continue
+
+                    action = rule["action"]
+                    if action == "delete":
+                        delete_file(src_path)
+                        break
+
+                    normal_dest = rule["destinationPath"]
+                    if not normal_dest:
+                        log_warning(f"No destination for rule '{rule['name']}'")
+                        break
+
+                    max_mb = rule["maxSizeMB"]
+                    large_dest = rule["largeDestinationPath"]
+                    if large_dest and max_mb > 0 and get_file_size_mb(src_path) > max_mb:
+                        dest_dir = large_dest
+                    else:
+                        dest_dir = normal_dest
+
+                    if action == "move":
+                        move_file(src_path, dest_dir)
+                    elif action == "copy":
+                        copy_file(src_path, dest_dir)
+                    break
+                except Exception as e:
+                    # One bad rule must never take the watcher down.
+                    log_warning(f"Skipping rule after error: {e}")
                     continue
-
-                action = rule.get("action", "move")
-                if action == "delete":
-                    delete_file(src_path)
-                    break
-
-                max_mb = float(rule.get("maxSizeMB", 0))
-                large_dest = rule.get("largeDestinationPath")
-                normal_dest = rule.get("destinationPath")
-                if not normal_dest:
-                    log_warning(f"No destination for rule '{rule.get('name')}'")
-                    break
-
-                if large_dest and max_mb > 0 and get_file_size_mb(src_path) > max_mb:
-                    dest_dir = large_dest
-                else:
-                    dest_dir = normal_dest
-
-                if action == "move":
-                    move_file(src_path, dest_dir)
-                elif action == "copy":
-                    copy_file(src_path, dest_dir)
-                else:
-                    move_file(src_path, dest_dir)
-                break
+        except Exception as e:
+            # Safety net: one file must never kill the observer thread.
+            log_error(f"Error handling {os.path.basename(src_path)}: {e}")
         finally:
             self._processing.discard(src_path)
 
