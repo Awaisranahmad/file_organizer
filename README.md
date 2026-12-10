@@ -193,9 +193,26 @@ disabled rules, name collisions, subfolder files ignored, files that
 vanish mid-write, and the scheduler wiring (compiles, `schedule` is
 in `requirements.txt`).
 
+Flutter widget tests (`flutter test`, 5 checks in
+`test/widget_test.dart`): the home screen renders with no rules,
+starting the watcher with no folder asks for a folder first, adding a
+rule shows its card and updates the count, disabling a rule from its
+card updates the service, and Add Rule opens the rules editor. The
+tests pump the app the same way `main()` does (providers included)
+with `path_provider` pointed at a temp dir, so no real `rules.json`
+is touched.
+
 ---
 
 ## Changelog
+
+- **2026-12-10** — Widget test replaced: `test/widget_test.dart` was
+  still the Flutter counter template — it pumped the app with no
+  providers (`ProviderNotFoundException`) and expected a counter that
+  does not exist. It is now 5 real smoke tests for the home screen
+  (renders with no rules, no-folder prompt, rule card + count,
+  disable toggle, editor navigation); `flutter test` 5/5 pass,
+  `flutter analyze` clean.
 
 - **2026-11-30** — Watcher hardened + scheduler fixed: bad rules in
   `rules.json` are now validated and skipped with a warning instead of
