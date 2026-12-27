@@ -230,6 +230,18 @@ class OrganizerHandler(FileSystemEventHandler):
                     else:
                         dest_dir = normal_dest
 
+                    if os.path.normcase(os.path.realpath(dest_dir)) == os.path.normcase(
+                        os.path.realpath(self.watch_folder)
+                    ):
+                        # Destination IS the watch folder: a move would
+                        # rename photo.jpg -> photo_1.jpg in place and a
+                        # copy would duplicate it, and each new file
+                        # would retrigger the rule forever.
+                        log_warning(
+                            f"Skipping rule '{rule['name']}': destination "
+                            "is the watch folder itself"
+                        )
+                        break
                     if action == "move":
                         move_file(src_path, dest_dir)
                     elif action == "copy":
