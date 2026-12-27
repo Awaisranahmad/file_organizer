@@ -28,7 +28,7 @@ file_organizer/
 │   ├── scheduler.py               # Optional timed runs (daily / hourly / once)
 │   ├── requirements.txt           # watchdog + schedule
 │   └── tests/
-│       └── test_file_watcher.py   # 24 stdlib unit tests, no watchdog needed
+│       └── test_file_watcher.py   # 27 stdlib unit tests, no watchdog needed
 └── pubspec.yaml
 ```
 
@@ -147,7 +147,7 @@ A bad rule never stops the watcher: each rule is validated before it
 runs, so a rule with a non-numeric `maxSizeMB`, a wrong `extensions`
 type, or an unknown `action` is logged as a warning and skipped while
 the other rules keep working. A file that is still being written (or
-has disappeared) is skipped instead of being moved half-finished.
+has disappeared) is skipped instead of being moved half-finished. A rule whose destination is the watch folder itself is skipped with a warning, so a move or copy can never rename/duplicate a file in place and retrigger itself forever.
 
 ---
 
@@ -187,9 +187,9 @@ Python backend tests (stdlib `unittest`, no watchdog install needed):
 python3 -m unittest discover -s python/tests -v
 ```
 
-24 checks: rule validation (bad size, wrong types, unknown action),
+27 checks: rule validation (bad size, wrong types, unknown action),
 move / copy / delete, large-file destination, first-match-wins,
-disabled rules, name collisions, subfolder files ignored, files that
+disabled rules, destination-is-the-watch-folder loop guard, name collisions, subfolder files ignored, files that
 vanish mid-write, and the scheduler wiring (compiles, `schedule` is
 in `requirements.txt`).
 
@@ -205,6 +205,13 @@ is touched.
 ---
 
 ## Changelog
+
+- **2026-12-27** — Watch-folder loop fixed: a rule whose destination
+  (or large-file destination) is the watch folder itself is now
+  skipped with a warning. Before, a move renamed `photo.jpg` to
+  `photo_1.jpg` in place and a copy duplicated it — and each new file
+  retriggered the rule, renaming/copying forever. Python tests
+  24 → 27.
 
 - **2026-12-10** — Widget test replaced: `test/widget_test.dart` was
   still the Flutter counter template — it pumped the app with no
