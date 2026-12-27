@@ -190,6 +190,42 @@ class HandlerCase(unittest.TestCase):
         self.assertTrue(note.exists())
         self.assertTrue((dest / "note.txt").exists())
 
+    def test_move_to_watch_folder_itself_is_skipped(self):
+        # Regression: destination == watch folder made a move rename
+        # photo.jpg -> photo_1.jpg in place; the new file retriggered
+        # the rule, renaming forever (photo_2, photo_3, ...).
+        self.write_rules([{
+            "name": "Loop", "extensions": [".jpg"],
+            "destinationPath": str(self.watch), "action": "move",
+        }])
+        pic = self.make_file("photo.jpg")
+        self.handle(pic)
+        self.assertTrue(pic.exists())
+        self.assertFalse((self.watch / "photo_1.jpg").exists())
+
+    def test_copy_to_watch_folder_itself_is_skipped(self):
+        # Same loop with copy: each duplicate retriggered the rule
+        # and filled the folder with copies.
+        self.write_rules([{
+            "name": "Loop", "extensions": [".txt"],
+            "destinationPath": str(self.watch) + os.sep, "action": "copy",
+        }])
+        note = self.make_file("note.txt")
+        self.handle(note)
+        self.assertTrue(note.exists())
+        self.assertFalse((self.watch / "note_1.txt").exists())
+
+    def test_large_destination_watch_folder_is_skipped(self):
+        self.write_rules([{
+            "name": "Docs", "extensions": [".pdf"], "maxSizeMB": 0.00001,
+            "destinationPath": str(self.root / "docs"),
+            "largeDestinationPath": str(self.watch), "action": "move",
+        }])
+        big = self.make_file("report.pdf", size=5000)
+        self.handle(big)
+        self.assertTrue(big.exists())
+        self.assertFalse((self.watch / "report_1.pdf").exists())
+
     def test_name_collision_gets_numbered(self):
         dest = self.root / "pics"
         dest.mkdir()
